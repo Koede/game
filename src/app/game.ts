@@ -185,6 +185,7 @@ export class Game {
   /** The animal whose name and health the crosshair shows, and the health it showed (refreshed when either changes). */
   private namedAnimal: number | null = null;
   private namedHealth = -1;
+  private namedTree: string | null = null;
   /**
    * Set by the app while the world must not run (the graphics were lost, frames keep failing): no controls and no
    * ticks, as if paused, without opening the pause menu.
@@ -236,8 +237,9 @@ export class Game {
     this.npcRenderer = new NpcRenderer(this.renderer);
     void loadNpcArt(NPC_ART, Object.fromEntries(NPCS.map((n) => [n.id, n.scale])));
     this.itemRenderer = new GroundItemRenderer(this.renderer, world);
-    this.treeRenderer = new FallingTreeRenderer(this.renderer, (p) => this.renderer.spawnParticle(p));
+    this.treeRenderer = new FallingTreeRenderer(this.renderer, world, (p) => this.renderer.spawnParticle(p));
     this.offs.push(bus.on('tree:hit', (h) => this.treeRenderer?.chop(h)));
+    this.offs.push(bus.on('tree:cut', (c) => this.treeRenderer?.cut(c)));
     this.trees = new FallingTrees(world, player, bus, { persist: world, autoBuck: () => this.settings.autoBuck, treeDamage: () => this.settings.treeDamage, victims: state.mobs, reduceMotion: () => this.settings.reduceMotion });
     this.magicRenderer = new MagicRenderer(this.renderer, world, this.magic);
     this.workshopRenderer = new WorkshopRenderer(this.renderer);
@@ -571,7 +573,7 @@ export class Game {
       this.liftRenderer.update(state.lifts.views());
       this.airshipRenderer.update(paused ? 0 : dt, this.airships.views());
       this.itemRenderer.update(paused ? 0 : dt, state.player.ground.items, state.player.collectors.running);
-      this.treeRenderer.update(this.trees.trees(), this.trees.logs());
+      this.treeRenderer.update(this.trees.trees(), this.trees.logs(), paused ? 0 : dt);
       const pp = state.player.position;
       this.magicRenderer.update(paused ? 0 : dt, this.magic.jarFills(), this.magic.nodesAround(pp.x, pp.z, 3), this.magic.displays(), pp);
       this.workshopRenderer.update(paused ? 0 : dt, this.workshop.view(pp.x, pp.z), motions);
@@ -762,10 +764,14 @@ export class Game {
   private showAnimalName(): void {
     const id = this.controller.targetAnimal;
     const health = id !== null ? (this.state.mobs.get(id)?.health ?? -1) : -1;
-    if (id === this.namedAnimal && health === this.namedHealth) return;
+    // No animal under the crosshair: a log says what it is (a tree and how far it is cut, or a fallen log and its cuts left).
+    const hit = id === null ? this.controller.target : null;
+    const tree = hit && hit.block.key.endsWith('_log') ? this.trees.describe(hit) : null;
+    if (id === this.namedAnimal && health === this.namedHealth && tree === this.namedTree) return;
     this.namedAnimal = id;
     this.namedHealth = health;
-    this.ui.setTargetName(id !== null ? this.state.mobs.describe(id) || null : null);
+    this.namedTree = tree;
+    this.ui.setTargetName(id !== null ? this.state.mobs.describe(id) || null : tree);
   }
 
   /**

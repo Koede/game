@@ -16,7 +16,15 @@ cutting, rotting), `src/render/fallingTrees.ts` (drawing both), `src/player/inte
   base is a tree; anything smaller breaks instantly as before.
 - The base is the lowest log of the connected trunk under the crosshair. Health: `treeHealth(trunk) = 4 + trunk`. Each
   blow takes `axePower(tier) = tier + 1`. The axe wears by one per blow (`wearHeld`), and the blow is a `tree_chop` sound.
-- At zero health the tree is **warned**: `tree_creak`, a "Timber!" toast, and 0.9 s before it moves.
+- At zero health the tree is **warned**: `tree_creak`, a "Timber!" toast, and 0.9 s before it moves. The trunk and crown leave the
+  world at the warning (the base log becomes the stump) and are drawn as the body, which winds up (leans back) and shivers
+  until it goes.
+- **Feedback on each blow**: chips spray off the struck face towards the chopper, leaves drift from the real crown (more as it
+  nears falling), and a pale plank-textured notch is cut into the face, deeper with each blow (forgotten after 90 s). The aim
+  line reads "Oak Tree" and, once cut, "Oak Tree - 40% cut" (`FallingTrees.describe`); on a fallen log, "Fallen Oak Log - 2 cuts
+  left". Events: `tree:hit` (with `top`, `fromX`, `fromZ`) and `tree:cut` (a piece cut off a fallen log: sawdust at the tip).
+- **Look**: bodies are drawn with the real block textures (bark, rings, leaves) and the light of the place they stand in
+  (`LightProbe`, eased), one instanced draw per block kind per body (`src/render/fallingTrees.ts`).
 
 ## The fall
 
@@ -35,7 +43,7 @@ cutting, rotting), `src/render/fallingTrees.ts` (drawing both), `src/player/inte
   never damage blocks. The "Tree damage to me" setting (default on) turns the hurt off; the tree still falls.
 - **Landing**: the body becomes a fallen log (below); the crown's branch wood (one log per canopy level,
   `CANOPY_LOG_BONUS`) and its leaves drop at the tip; the base becomes a stump block (`oak_stump`, `pine_stump`), which
-  is not in the way of the fall and gives a stick or two when chopped. A dust puff and the crash (`tree_fall`) and a
+  is not in the way of the fall and gives a stick or two when chopped. A dust puff, a scatter of leaves, the crash (`tree_fall`) and a
   double buzz on phones mark the landing.
 - **Reduce motion** runs the fall at double speed. No camera shake is added.
 
