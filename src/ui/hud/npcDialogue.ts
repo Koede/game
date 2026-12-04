@@ -73,7 +73,16 @@ export class NpcDialogue {
       this.advance();
     });
     parent.appendChild(this.el);
-    this.off = bus.on('npc:say', (e) => this.say(e.role as NpcRole, e.name, e.title, e.text, e.id, e.work === true));
+    const offSay = bus.on('npc:say', (e) => this.say(e.role as NpcRole, e.name, e.title, e.text, e.id, e.work === true));
+    // A window opening (furnace, upgrade, jobs...) takes over the screen: the bubble must not float over its buttons and hotbar.
+    // The Jobs button emits its own ui:open after the tap, which closes the bubble too.
+    const offOpen = bus.on('ui:open', () => {
+      if (!this.el.hidden) this.hide();
+    });
+    this.off = () => {
+      offSay();
+      offOpen();
+    };
   }
 
   /** Shows a line (replacing any being shown). */
