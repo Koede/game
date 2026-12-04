@@ -205,7 +205,9 @@ export interface GameEvents {
   // ---- world ----
   /** A voxel changed (emitted by the world for every setVoxel). */
   /** An axe blow landed on a standing tree: where, the health left (0 = it is going down) and of how much. */
-  'tree:hit': { x: number; y: number; z: number; left: number; total: number; pine: boolean };
+  'tree:hit': { x: number; y: number; z: number; left: number; total: number; pine: boolean; top: number; fromX: number; fromZ: number };
+  /** An axe cut took a piece off a fallen log: where (the tip) and whether it was the last piece. */
+  'tree:cut': { x: number; y: number; z: number; pine: boolean; gone: boolean };
   'block:changed': { x: number; y: number; z: number; from: Voxel; to: Voxel; source: ChangeSource };
   'chunk:loaded': { cx: number; cz: number };
   'chunk:unloaded': { cx: number; cz: number };

@@ -43,6 +43,7 @@ import {
   impactDamage,
   inFallZone,
   treeHealth,
+  pieceCount,
 } from './treeFell';
 
 /** Seconds of creak and shaking before a felled tree starts to go. */
@@ -234,7 +235,8 @@ export class FallingTrees {
     this.player.wearHeld(hit.block);
     exertMining(this.player);
     this.bus.emit('sfx', { name: 'tree_chop', x: hit.x + 0.5, y: hit.y + 0.5, z: hit.z + 0.5 });
-    this.bus.emit('tree:hit', { x: hit.x, y: hit.y, z: hit.z, left: Math.max(0, left), total: treeHealth(trunkLen), pine: key === 'pine_log' });
+    const top = cells.reduce((m, c) => Math.max(m, c.y), base.y);
+    this.bus.emit('tree:hit', { x: hit.x, y: hit.y, z: hit.z, left: Math.max(0, left), total: treeHealth(trunkLen), pine: key === 'pine_log', top, fromX: this.player.position.x, fromZ: this.player.position.z });
     if (left > 0) {
       this.health.set(k, left);
       return true;
@@ -256,10 +258,34 @@ export class FallingTrees {
     this.player.wearHeld(cut.logDef);
     exertMining(this.player);
     this.bus.emit('sfx', { name: 'tree_chop', x: x + 0.5, y: y + 0.5, z: z + 0.5 });
+    this.bus.emit('tree:cut', { x: x + 0.5, y: y + 0.5, z: z + 0.5, pine: cut.logDef.key === 'pine_log', gone: cut.gone });
     return true;
   }
 
-  /** Starts a warning for the tree at `base` (its trunk is still standing until the warning ends). */
+  /**
+   * What the crosshair says of a log it is on: a standing tree ("Oak Tree", "Oak Tree - 40% cut" once the axe has bitten)
+   * or a fallen log ("Fallen Oak Log - 2 cuts left"). Null for anything else (a log too small to be a tree, other blocks).
+   */
+  describe(hit: { x: number; y: number; z: number; block: BlockDef; voxel: number }): string | null {
+    const key = hit.block.key;
+    if (!key.endsWith('_log')) return null;
+    const kind = key === 'pine_log' ? 'Pine' : 'Oak';
+    if (hit.voxel < 0) {
+      const log = this.fallen.list().find((l) => l.id === -1 - hit.voxel);
+      if (!log) return null;
+      const n = pieceCount(log.length);
+      return `Fallen ${kind} Log - ${n} ${n === 1 ? 'cut' : 'cuts'} left`;
+    }
+    const base = treeBaseOf(this.world, hit.x, hit.y, hit.z, key);
+    const trunkLen = trunkAbove(this.world, base.x, base.y, base.z, 400).filter((c) => c.y > base.y).length;
+    if (trunkLen < TREE_MIN_TRUNK) return null;
+    const total = treeHealth(trunkLen);
+    const left = this.health.get(`${base.x},${base.y},${base.z}`) ?? total;
+    const cut = Math.round((1 - left / total) * 100);
+    return cut > 0 ? `${kind} Tree - ${cut}% cut` : `${kind} Tree`;
+  }
+
+  /** Starts a warning for the tree at `base`: the trunk and crown become the body at once and shake for WARN_S before it goes. */
   private start(logKey: string, base: { x: number; y: number; z: number }, axeTier: number, _trunkLen: number): void {
     // The trunk is every log the flood fill finds above the base (a bent trunk included).
     const cells: Cell[] = trunkAbove(this.world, base.x, base.y, base.z, 400).filter((c) => c.y > base.y).map((c) => ({ x: c.x, y: c.y, z: c.z, key: logKey }));
@@ -292,6 +318,12 @@ export class FallingTrees {
       hit: new Set<string | number>(),
     };
     this.active.push(tree);
+    // The trunk and crown leave the world now and are drawn as the body, which trembles through the warning; the base
+    // log becomes the stump (not in the way of the fall; see stumpAt).
+    const stump = blockByKey(logKey.replace(/_log$/, '_stump'));
+    this.world.setVoxel(base.x, base.y, base.z, makeVoxel(stump.id, Facing.North), 'player');
+    for (const c of cells) this.world.setVoxel(c.x, c.y, c.z, AIR, 'player');
+    for (const c of leaves) this.world.setVoxel(c.x, c.y, c.z, AIR, 'player');
     this.bus.emit('sfx', { name: 'tree_creak', x: base.x + 0.5, y: base.y + 0.5, z: base.z + 0.5 });
     this.bus.emit('toast', { text: 'Timber!', kind: 'warn' });
   }
@@ -379,14 +411,9 @@ export class FallingTrees {
     }
   }
 
-  /** The warning is over: the trunk and crown leave the world and become the falling body. */
+  /** The warning is over: the body starts to topple. */
   private release(tree: FallingTree): void {
     tree.phase = 'falling';
-    // The stump is left behind: the base log becomes a stump block (it is not in the way of the fall; see stumpAt).
-    const stump = blockByKey(tree.logKey.replace(/_log$/, '_stump'));
-    this.world.setVoxel(tree.base.x, tree.base.y, tree.base.z, makeVoxel(stump.id, Facing.North), 'player');
-    for (const c of tree.trunk) this.world.setVoxel(c.x, c.y, c.z, AIR, 'player');
-    for (const c of tree.leaves) this.world.setVoxel(c.x, c.y, c.z, AIR, 'player');
   }
 
   /**
