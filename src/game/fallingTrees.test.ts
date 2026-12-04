@@ -3,7 +3,7 @@ import { sanitizeSettings } from '../save/document';
 import { describe, expect, it } from 'vitest';
 import { createBus } from '../core/context';
 import { FLAG_FELLED_TREE } from '../core/constants';
-import { block } from '../core/registry';
+import { block, blockOf } from '../core/registry';
 import { FakeWorld } from './fakeWorld';
 import { FallingTrees, cellLocal, treeBaseOf } from './fallingTrees';
 import { PlayerState } from './playerState';
@@ -83,6 +83,20 @@ describe('felling a tree with an axe', () => {
     const log = t.trees.logs()[0];
     t.trees.chop({ ...(t.hit as object), voxel: -1 - log.id } as never);
     expect(cuts).toHaveLength(1);
+  });
+
+  it('counts as breaking every log of the trunk (so the Gather wood goal completes), once and not again when the log is cut', () => {
+    const t = grove(5);
+    const broken: string[] = [];
+    t.bus.on('block:broken', (e) => broken.push(blockOf(e.voxel).key));
+    fell(t);
+    // The base log and four logs above it.
+    expect(broken).toEqual(Array(5).fill('oak_log'));
+    expect(t.player.stats.broken.oak_log).toBe(5);
+    run(t, 20);
+    const log = t.trees.logs()[0];
+    for (let n = 0; n < 6 && t.trees.logs().length; n++) t.trees.chop({ ...(t.hit as object), voxel: -1 - log.id } as never);
+    expect(broken).toHaveLength(5);
   });
 
   it('cuts the fallen log into pieces: each axe cut drops its piece, and all the wood comes out', () => {

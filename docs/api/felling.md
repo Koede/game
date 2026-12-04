@@ -49,6 +49,9 @@ cutting, rotting), `src/render/fallingTrees.ts` (drawing both), `src/player/inte
 
 ## The wood
 
+Felling a tree emits `block:broken` for every log of its trunk (the base included) when the warning starts, so the stats and the "Gather wood" goal
+(break four oak or pine logs) count it with no extra step; cutting the fallen log up adds nothing more to count.
+
 A felled tree gives `woodYield(trunk, canopyLevels) = trunk + canopyLevels` logs: the trunk logs come from the cut pieces
 and the canopy levels from the branch wood at landing. Each log gives its normal drops (planks, sticks as today).
 
