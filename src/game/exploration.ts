@@ -298,7 +298,7 @@ export class Exploration {
     if (f.phase === 'bite') return this.land(f);
     if (f.phase === 'waiting') {
       this.fishing = { phase: 'idle' };
-      this.toast('You reel in. Nothing yet.');
+      this.toast('You reel in early. Wait for the bobber to dip, then use the rod again.');
       return 'worked';
     }
     if (!aim) return null;

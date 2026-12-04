@@ -45,7 +45,7 @@ export class QuickCraft {
 
   private report(result: { ok: boolean; reason?: string }): void {
     if (!result.ok) {
-      this.bus.emit('toast', { text: result.reason ?? 'Cannot make that', kind: 'warn' });
+      this.bus.emit('toast', { text: result.reason ?? 'Missing something for that - open the recipe list (More) to see what', kind: 'warn' });
       this.bus.emit('sfx', { name: 'error' });
     }
     this.shownKey = '';
