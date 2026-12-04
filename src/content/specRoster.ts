@@ -301,8 +301,8 @@ export const SPEC = {
 
   /** Objective conditions in order, in the notation of `signature()` in the test. */
   objectives: [
-    'any(break oak_log 4 | break pine_log 4)', 'place chopping_block 1', 'make plank 4', 'place workbench 1', 'have flint 3', 'make flint_pickaxe 1',
-    'have rubble 12', 'have clay 6', 'place furnace_clay 1', 'flag furnace_lit', 'make charcoal 4', 'flag well_warmed',
+    'any(break oak_log 4 | break pine_log 4)', 'any(place chopping_block 1 | make plank 1)', 'make plank 4', 'place workbench 1', 'any(have flint 3 | make flint_pickaxe 1)', 'make flint_pickaxe 1',
+    'any(have rubble 12 | place furnace_clay 1)', 'any(have clay 6 | place furnace_clay 1)', 'place furnace_clay 1', 'flag furnace_lit', 'any(make charcoal 2 | flag well_warmed | make cooked_fowl 1 | make cooked_mutton 1 | make cooked_chop 1 | make baked_potato 1)', 'flag well_warmed',
     'any(make cooked_fowl 1 | make cooked_mutton 1 | make cooked_chop 1 | make baked_potato 1)', 'flag ate',
     'place clay_table 1', 'make ingot_mould 1', 'make copper_ingot 2', 'flag first_pour', 'place hand_quern 1', 'flag tilled', 'place wheat_0 1',
     'make flour 1', 'make bread 1', ...BREW_SPEC.objectives, 'place stone_anvil 1', 'make copper_plate 1', 'flag bellows_pumped', 'make bronze_ingot 4', 'make bronze_pickaxe_head 1',

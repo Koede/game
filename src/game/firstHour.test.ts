@@ -21,8 +21,10 @@ describe('first hour path', () => {
     expect(mains).toEqual(order);
     expect(path[0]).toEqual({ kind: 'camp', id: 'meet_builder' });
     const at = (id: string) => path.findIndex((e) => e.id === id);
-    expect(at('first_night')).toBe(at('get_warm') + 1);
-    expect(at('first_bounty')).toBe(at('eat_food') + 1);
+    // Sleeping a night and the board bounty are side errands on the camp chip, not steps of the first hour.
+    expect(at('first_night')).toBe(-1);
+    expect(at('first_bounty')).toBe(-1);
+    expect(path[path.length - 1]).toEqual({ kind: 'main', id: FIRST_HOUR_LAST_MAIN });
   });
 
   it('a world without a camp track gets only the main goals', () => {
@@ -36,13 +38,6 @@ describe('firstHourStep', () => {
     const s = firstHourStep(facts([], ['meet_builder']));
     expect(s).toMatchObject({ kind: 'main', id: 'gather_logs' });
     expect(s!.index).toBe(2);
-  });
-
-  it('sleeps a night after warming up, and fills a bounty after eating', () => {
-    const upToWarm = firstHourPath(true).filter((e) => e.kind === 'main').map((e) => e.id);
-    const beforeWarm = upToWarm.slice(0, upToWarm.indexOf('get_warm') + 1);
-    expect(firstHourStep(facts(beforeWarm, ['meet_builder']))?.id).toBe('first_night');
-    expect(firstHourStep(facts(upToWarm, ['meet_builder', 'first_night']))?.id).toBe('first_bounty');
   });
 
   it('is null when the whole hour is done, and for a player already past it', () => {

@@ -11,7 +11,8 @@ function goal(id: string, title: string, condition: ObjectiveSpec['condition'], 
 }
 
 export const HAND_OBJECTIVES = {
-  choppingBlock: goal('place_chopping_block', 'Set up a chopping block', { type: 'place', block: 'chopping_block', count: 1 },
+  choppingBlock: goal('place_chopping_block', 'Set up a chopping block',
+    { type: 'any', of: [{ type: 'place', block: 'chopping_block', count: 1 }, { type: 'make', item: 'plank', count: 1 }] },
     'Stand a log on end: that is a Chopping Block (hand recipe, one log). Strike a log on it, stroke by stroke, to split planks. An axe in hand doubles every stroke.'),
   clayTable: goal('place_clay_table', 'Build a clay table', { type: 'place', block: 'clay_table', count: 1 },
     'Make a Clay Table at the workbench from two planks and a clay and put it down. Clay worked on it by hand becomes cups, pots and moulds.'),

@@ -1,7 +1,7 @@
 /**
  * The guided first hour: ONE path through the first things a new player does, joining the main goal list
  * (src/content/objectives.ts) with the camp goals (campGoals.ts). Camp goals slot in between main goals where they
- * naturally happen (meet Gruk first, sleep once warm, fill a bounty after the first meal). The HUD's goal plate shows
+ * naturally happen (only meeting Gruk: sleeping a night and filling a bounty stay on the camp chip as side errands, so the first hour is one unbroken chain of main goals). The HUD's goal plate shows
  * the current step and the "What next?" hint follows it, so the camp chip and the goal plate no longer pull in two directions.
  * Pure and DOM-free. It adds no state: every step reads what the tracker and the camp already know.
  */
@@ -15,8 +15,6 @@ export const FIRST_HOUR_LAST_MAIN = 'eat_food';
 /** Camp goals and the main goal each one follows (null = before everything). Camp goals not listed here stay on the camp chip. */
 export const CAMP_SLOTS: ReadonlyArray<{ camp: string; after: string | null }> = [
   { camp: 'meet_builder', after: null },
-  { camp: 'first_night', after: 'get_warm' },
-  { camp: 'first_bounty', after: 'eat_food' },
 ];
 
 export interface GuideStep {
