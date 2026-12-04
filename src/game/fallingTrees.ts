@@ -321,6 +321,10 @@ export class FallingTrees {
     // The trunk and crown leave the world now and are drawn as the body, which trembles through the warning; the base
     // log becomes the stump (not in the way of the fall; see stumpAt).
     const stump = blockByKey(logKey.replace(/_log$/, '_stump'));
+    // Felling counts as breaking every log of the trunk (the base included): the "Gather wood" goal and the stats see wood
+    // taken this way with no extra step, and cutting the fallen log up afterwards adds nothing more to count.
+    const logVoxel = makeVoxel(blockByKey(logKey).id, Facing.North);
+    for (const c of [base, ...cells]) this.bus.emit('block:broken', { x: c.x, y: c.y, z: c.z, voxel: logVoxel });
     this.world.setVoxel(base.x, base.y, base.z, makeVoxel(stump.id, Facing.North), 'player');
     for (const c of cells) this.world.setVoxel(c.x, c.y, c.z, AIR, 'player');
     for (const c of leaves) this.world.setVoxel(c.x, c.y, c.z, AIR, 'player');
