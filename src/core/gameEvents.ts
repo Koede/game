@@ -11,7 +11,7 @@ import type { BlockEntity, ChangeSource, ChunkMeshData, DrinkBuff, HostileAttack
  * 'automaton': a landed automaton attack, ember bolts included (spec 19.2; armour counts). 'ember': the burning an
  * ember bolt leaves (spec 19.1). The automaton behind either is the species of the last 'player:attacked'.
  */
-export type DamageCause = 'fall' | 'cold' | 'lava' | 'drown' | 'radiation' | 'explosion' | 'burn' | 'hunger' | 'automaton' | 'ember' | 'felled' | 'gas';
+export type DamageCause = 'fall' | 'cold' | 'lava' | 'drown' | 'radiation' | 'explosion' | 'burn' | 'hunger' | 'automaton' | 'ember' | 'felled' | 'gas' | 'sting';
 export type DayPhase = 'dawn' | 'day' | 'dusk' | 'night';
 export type ToastKind = 'info' | 'good' | 'warn' | 'bad';
 
@@ -22,7 +22,7 @@ export type ScreenRequest =
   | { type: 'furnace'; x: number; y: number; z: number }
   | { type: 'machine'; x: number; y: number; z: number }
   | { type: 'crate'; x: number; y: number; z: number }
-  | { type: 'log' }
+  | { type: 'log'; /** Scroll this part of the Hearth Log into view. */ focus?: 'journal' | 'achievements' | 'goals' }
   /** The trade caravan's buy/sell screen (docs/api/caravan.md). */
   | { type: 'caravan' }
   /** A telegraph office or radio mast (docs/api/telegraph.md): the wire's news, the caravan by wire, the signal mode. */
@@ -40,6 +40,8 @@ export type ScreenRequest =
   | { type: 'workshop' }
   /** The settlement's jobs (docs/api/jobs.md): what each resident carries between two stops. `person` is the one to show first. */
   | { type: 'jobs'; person?: string }
+  /** "What is this for?": pick an item (search by name) to see what makes it, where it is used and where it is found. `item` opens it directly. */
+  | { type: 'lookup'; item?: string }
   /** The waypoint stone `stone` (docs/api/waypoints.md): pick a visited stone to travel to, rename this one. */
   | { type: 'waypoints'; stone: number }
   /** The Rune Desk at this position: arcane recipes with essentia costs (docs/api/magic.md). */
@@ -48,6 +50,8 @@ export type ScreenRequest =
   | { type: 'distill_rig'; x: number; y: number; z: number };
 
 /** Every one-shot sound. src/audio synthesises all of them; anything may request one with the 'sfx' event. */
+export type FxBurstKind = 'splash' | 'dust' | 'snow' | 'sparkle' | 'hearts' | 'steam' | 'glow' | 'hit';
+
 export type SfxName =
   | 'dig_stone'
   | 'dig_dirt'
@@ -80,6 +84,9 @@ export type SfxName =
   | 'tower_bell'
   | 'age'
   | 'ui_click'
+  | 'coin'
+  | 'door_open'
+  | 'door_close'
   /** A soft bright note when good news appears as a toast. */
   | 'toast_good'
   /** A low soft double thud when a warning or bad news appears as a toast. */
@@ -184,7 +191,12 @@ export type SfxName =
   /** Liquid trickling through a tube or down a condenser while it runs. Positioned at the module. */
   | 'distill_trickle'
   /** A stopcock turned by hand on the separatory funnel. Positioned at the module. */
-  | 'distill_tap';
+  | 'distill_tap'
+  // ---- later features (src/audio/sfxFeatures.ts) ----
+  | 'shutter'
+  | 'blueprint_unfurl'
+  | 'legend_proc'
+  | 'buff_gain';
 
 /** Buffs the player can carry. */
 export type BuffName = 'well_warmed' | 'well_fed' | 'sugar_rush' | DrinkBuff;
@@ -192,6 +204,10 @@ export type BuffName = 'well_warmed' | 'well_fed' | 'sugar_rush' | DrinkBuff;
 export interface GameEvents {
   // ---- world ----
   /** A voxel changed (emitted by the world for every setVoxel). */
+  /** An axe blow landed on a standing tree: where, the health left (0 = it is going down) and of how much. */
+  'tree:hit': { x: number; y: number; z: number; left: number; total: number; pine: boolean; top: number; fromX: number; fromZ: number };
+  /** An axe cut took a piece off a fallen log: where (the tip) and whether it was the last piece. */
+  'tree:cut': { x: number; y: number; z: number; pine: boolean; gone: boolean };
   'block:changed': { x: number; y: number; z: number; from: Voxel; to: Voxel; source: ChangeSource };
   'chunk:loaded': { cx: number; cz: number };
   'chunk:unloaded': { cx: number; cz: number };
@@ -261,6 +277,8 @@ export interface GameEvents {
   'photo:mode': { on: boolean };
   /** The player took a picture: the game saves the next frame as a framed shot. */
   'photo:snap': Record<string, never>;
+  /** A spyglass or telescope was raised, lowered, or the landmark in the middle of its view changed (src/game/optics.ts). */
+  'optics:view': { mode: 'none' | 'spyglass' | 'telescope'; zoom: number; target: { name: string; distance: number; direction: string; spotted: boolean } | null };
   'emote': { kind: 'wave' | 'sit' | 'cheer' | 'dance' };
   'buff:gained': { buff: BuffName; durationS: number };
   'game:won': Record<string, never>;
@@ -283,6 +301,8 @@ export interface GameEvents {
 
   // ---- audio ----
   /** Play a one-shot sound, optionally positioned in the world. */
+  /** A small one-off particle burst at a world point (render/emitters.ts `fxBurst`). */
+  'fx:burst': { kind: FxBurstKind; x: number; y: number; z: number; count?: number };
   'sfx': { name: SfxName; x?: number; y?: number; z?: number; volume?: number; pitch?: number };
 
   // ---- world overlays (UI asks, renderer draws) ----
@@ -304,6 +324,8 @@ export interface GameEvents {
   // ---- food, farming and animals (spec 12) ----
   /** The player ate one `item`, restoring `hunger` food points. */
   'player:ate': { item: string; hunger: number };
+  /** The player did a thing the daily goals count: 'fished' (a catch landed), 'harvested' (milk, wool, eggs taken), 'traded' (a deal at the caravan). */
+  'act:done': { kind: 'fished' | 'harvested' | 'traded' };
   /** An animal entered the world (spawn roll, keep-alive spawn or birth). `id` is unique for the session and saved. */
   'mob:spawned': { id: number; species: string };
   /** A legendary weapon's verb fired (src/game/legendary.ts): the renderer shows a small burst of sparks, capped per event. */

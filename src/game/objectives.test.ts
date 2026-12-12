@@ -117,10 +117,10 @@ describe('ObjectiveTracker', () => {
     expect(tracker.progress()).toEqual({ current: 0, target: 1, fraction: 0, text: '' });
     r.flag('furnace_lit');
     tracker.check();
-    r.made('charcoal', 3);
+    r.made('charcoal', 1);
     tracker.check();
     expect(tracker.current?.id).toBe('make_charcoal');
-    r.made('charcoal', 2);
+    r.made('charcoal', 1);
     tracker.check();
 
     expect(r.completed).toEqual(OBJECTIVES.slice(0, 11).map((o) => o.id));

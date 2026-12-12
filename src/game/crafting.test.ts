@@ -39,6 +39,8 @@ describe('crafting', () => {
       // (The Bronze workshop pieces are made at the Bronze Furnace now: src/content/recipesWorkshop.ts.)
       // Glassware (src/content/itemsGlass.ts).
       'water_beaker', 'water_vial',
+      // Bees and pollination (src/content/areas/bees.ts; the first area file by name).
+      'beehive', 'bee_smoker', 'honey', 'beeswax_candle',
       // Decorating (src/content/areas/decor.ts; area files load in name order, decor before synergy).
       'dining_table', 'plank_bench', 'bookshelf',
       // Hen eggs (src/content/areas/farm_eggs.ts).
@@ -50,6 +52,8 @@ describe('crafting', () => {
       // Tool-and-block synergy (src/content/areas/synergy_tools.ts).
       'plank_slab', 'stone_slab', 'brick_slab', 'stone_brick_slab', 'stone_pillar', 'brick_pillar', 'brick_lintel', 'brick_chimney',
       'bronze_plate_block', 'brick_from_slabs',
+      // The tavern's fixtures, for your own lodge (src/content/areas/tavern_fixtures.ts).
+      'quest_board', 'wall_clock', 'party_button', 'jukebox',
       // Heat as a resource (src/content/areas/warmth.ts).
       'insulated_wall',
     ]);

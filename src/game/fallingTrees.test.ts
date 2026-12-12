@@ -3,7 +3,7 @@ import { sanitizeSettings } from '../save/document';
 import { describe, expect, it } from 'vitest';
 import { createBus } from '../core/context';
 import { FLAG_FELLED_TREE } from '../core/constants';
-import { block } from '../core/registry';
+import { block, blockOf } from '../core/registry';
 import { FakeWorld } from './fakeWorld';
 import { FallingTrees, cellLocal, treeBaseOf } from './fallingTrees';
 import { PlayerState } from './playerState';
@@ -30,7 +30,7 @@ function run(t: ReturnType<typeof grove>, seconds: number): void {
   for (let n = 0; n < seconds * 60; n++) t.trees.tick(1 / 60);
 }
 
-/** Blows until the tree is given its warning (the trunk is still standing). */
+/** Blows until the tree is given its warning. */
 function fell(t: ReturnType<typeof grove>): void {
   for (let n = 0; n < 50 && t.trees.trees().length === 0; n++) t.trees.chop(t.hit);
 }
@@ -42,10 +42,11 @@ describe('felling a tree with an axe', () => {
     while (t.trees.chop(t.hit) && t.trees.trees().length === 0 && blows < 50) blows++;
     expect(blows).toBeGreaterThan(1);
     expect(t.trees.trees()).toHaveLength(1);
-    // Still standing during the warning.
-    expect(t.world.getBlock(0, 11, 0).key).toBe('oak_log');
-    run(t, 0.95);
+    // The trunk is already the body during the warning (it trembles on screen), and the base is the stump.
     expect(t.world.getBlock(0, 11, 0).key).toBe('air');
+    expect(t.trees.trees()[0].phase).toBe('warning');
+    run(t, 0.95);
+    expect(t.trees.trees()[0].phase).toBe('falling');
     for (let n = 0; n < 60 * 20 && t.trees.trees().length > 0; n++) t.trees.tick(1 / 60);
     expect(t.trees.trees()).toHaveLength(0);
     expect(t.trees.logs()).toHaveLength(1);
@@ -54,6 +55,48 @@ describe('felling a tree with an axe', () => {
     // Four trunk logs above the stump (the base log is the stump); no crown in this grove.
     expect(t.trees.logs()[0].length).toBe(4);
     expect(t.flags).toContain(FLAG_FELLED_TREE);
+  });
+
+  it('says what the crosshair is on: a tree and how far it is cut, then the fallen log and its cuts left', () => {
+    const t = grove(5);
+    expect(t.trees.describe(t.hit)).toBe('Oak Tree');
+    t.trees.chop(t.hit);
+    expect(t.trees.describe(t.hit)).toMatch(/^Oak Tree - \d+% cut$/);
+    expect(t.trees.describe({ ...(t.hit as object), block: block('stone') } as never)).toBeNull();
+    fell(t);
+    run(t, 20);
+    const log = t.trees.logs()[0];
+    const aim = { ...(t.hit as object), voxel: -1 - log.id } as never;
+    expect(t.trees.describe(aim)).toMatch(/^Fallen Oak Log - \d+ cuts? left$/);
+  });
+
+  it('tells the renderer about the blows and the cuts (tree:hit carries the crown height and the chopper; tree:cut the tip)', () => {
+    const t = grove(5);
+    const hits: { top: number; fromX: number }[] = [];
+    const cuts: { gone: boolean }[] = [];
+    t.bus.on('tree:hit', (e) => hits.push(e));
+    t.bus.on('tree:cut', (e) => cuts.push(e));
+    fell(t);
+    expect(hits.length).toBeGreaterThan(1);
+    expect(hits[0].top).toBeGreaterThanOrEqual(14);
+    run(t, 20);
+    const log = t.trees.logs()[0];
+    t.trees.chop({ ...(t.hit as object), voxel: -1 - log.id } as never);
+    expect(cuts).toHaveLength(1);
+  });
+
+  it('counts as breaking every log of the trunk (so the Gather wood goal completes), once and not again when the log is cut', () => {
+    const t = grove(5);
+    const broken: string[] = [];
+    t.bus.on('block:broken', (e) => broken.push(blockOf(e.voxel).key));
+    fell(t);
+    // The base log and four logs above it.
+    expect(broken).toEqual(Array(5).fill('oak_log'));
+    expect(t.player.stats.broken.oak_log).toBe(5);
+    run(t, 20);
+    const log = t.trees.logs()[0];
+    for (let n = 0; n < 6 && t.trees.logs().length; n++) t.trees.chop({ ...(t.hit as object), voxel: -1 - log.id } as never);
+    expect(broken).toHaveLength(5);
   });
 
   it('cuts the fallen log into pieces: each axe cut drops its piece, and all the wood comes out', () => {

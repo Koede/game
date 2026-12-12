@@ -6,7 +6,7 @@
 import { Emotes } from './emotes';
 import { PhotoCamera } from './photoCam';
 import { stepSound } from './blockRules';
-import type { SfxName } from '../core/gameEvents';
+import type { FxBurstKind, SfxName } from '../core/gameEvents';
 import { PLAYER_EYE, REACH, WALK_SPEED, HOTBAR_SIZE } from '../core/constants';
 import type { GameBus, InputState, IView, Settings } from '../core/context';
 import { clamp, type Vec3 } from '../core/math';
@@ -128,6 +128,8 @@ export class PlayerController {
   /** The block behind an animal under the crosshair (Use that means nothing to animals goes there). */
   private blockBehind: RayHit | null = null;
   private fov = -1;
+  /** Optics (src/game/optics.ts): the view is this many times closer, and turns this many times slower. 1 = no glass raised. */
+  zoom = 1;
   private heldKey: string | null | undefined = undefined;
   private bobPhase = 0;
   private bobAmount = 0;
@@ -227,10 +229,10 @@ export class PlayerController {
     }
 
     if (!p.dead) {
-      p.yaw -= intent.lookYaw;
+      p.yaw -= intent.lookYaw / this.zoom;
       if (p.yaw > Math.PI) p.yaw -= Math.PI * 2;
       else if (p.yaw < -Math.PI) p.yaw += Math.PI * 2;
-      p.pitch = clamp(p.pitch + intent.lookPitch, -PITCH_LIMIT, PITCH_LIMIT);
+      p.pitch = clamp(p.pitch + intent.lookPitch / this.zoom, -PITCH_LIMIT, PITCH_LIMIT);
       this.hotbar(intent);
       this.menus(intent);
       if (intent.emote) {
@@ -348,8 +350,13 @@ export class PlayerController {
       this.sfx('jump');
       exertJump(p);
     }
-    if (r.enteredWater) this.sfx('splash');
-    else if (r.landedFrom > LAND_SOUND_FROM) this.sfx('land');
+    if (r.enteredWater) {
+      this.sfx('splash');
+      this.fx('splash', p.position.y + 0.9, 14);
+    } else if (r.landedFrom > LAND_SOUND_FROM) {
+      this.sfx('land');
+      if (!this.settings.reduceMotion) this.fx(this.groundIsSnow() ? 'snow' : 'dust', p.position.y + 0.05, Math.min(24, 6 + Math.round(r.landedFrom * 3)));
+    }
     if (r.steppedUp > 0) this.stepOffset -= r.steppedUp;
     if (r.landedFrom > 0 && !this.settings.reduceMotion) this.landDip = Math.max(this.landDip, landingDip(r.landedFrom));
     if (p.onGround && r.walked > 0) {
@@ -358,6 +365,7 @@ export class PlayerController {
       if (this.stepDistance >= every) {
         this.stepDistance -= every;
         const feet = this.world.getBlock(Math.floor(p.position.x), Math.floor(p.position.y - 0.02), Math.floor(p.position.z));
+        if (r.sprinting && !this.settings.reduceMotion && (feet.opaque || feet.solid)) this.fx(feet.key === 'snow' || feet.key === 'snow_block' ? 'snow' : 'dust', p.position.y + 0.05, 3);
         this.sfx(feet.opaque || feet.solid ? stepSound(feet) : 'step', r.sneaking ? SNEAK_STEP_VOLUME : r.sprinting ? SPRINT_STEP_VOLUME : STEP_VOLUME);
       }
     }
@@ -389,7 +397,7 @@ export class PlayerController {
   }
 
   private sprintFov(dt: number, sprinting: boolean): void {
-    const target = this.settings.fov + (sprinting && !this.settings.reduceMotion ? SPRINT_FOV_KICK : 0);
+    const target = (this.settings.fov + (sprinting && !this.settings.reduceMotion && this.zoom === 1 ? SPRINT_FOV_KICK : 0)) / this.zoom;
     let next = this.fov < 0 ? target : this.fov + (target - this.fov) * (1 - Math.exp(-8 * dt));
     if (Math.abs(next - target) < 0.05) next = target;
     if (next !== this.fov) {
@@ -498,7 +506,7 @@ export class PlayerController {
   }
 
   /** A person standing nearer than any block or animal on the aim ray (Mine must not dig through them), or null. */
-  private personAimed(): string | null {
+  personAimed(): string | null {
     if (!this.whoIs) return null;
     const p = this.player;
     const d = this.dir;
@@ -560,6 +568,17 @@ export class PlayerController {
       // A refusal (no user gesture yet) is fine: the next click on the view captures again.
       if (locked) this.state.pointerLocked = true;
     });
+  }
+
+  private fx(kind: FxBurstKind, y: number, count: number): void {
+    const p = this.player.position;
+    this.bus.emit('fx:burst', { kind, x: p.x, y, z: p.z, count });
+  }
+
+  private groundIsSnow(): boolean {
+    const p = this.player.position;
+    const k = this.world.getBlock(Math.floor(p.x), Math.floor(p.y - 0.02), Math.floor(p.z)).key;
+    return k === 'snow' || k === 'snow_block';
   }
 
   private sfx(name: SfxName, volume?: number): void {

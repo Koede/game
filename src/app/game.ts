@@ -6,13 +6,18 @@
  * objectives; at most 5 per frame) -> world streaming (after the controller so edits show this frame) -> audio -> UI
  * -> animal models (interpolated) -> render.
  */
+import { Optics } from '../game/optics';
+import { OpticsHud } from '../ui/opticsHud';
+import type { SaveTools } from '../ui/menus/settings';
 import { newThermalGrid } from '../game/thermal';
 import { makePostcard, saveShot, sendPostcard } from './photo';
 import { PostcardDirector, PostcardStore, postcardVantage } from '../game/postcards';
 import { PhotoUi } from '../ui/photoUi';
 import { browserStorage } from '../save/storage';
-import { AGES } from '../core/registry';
+import { AGES, itemOrNull } from '../core/registry';
 import { filterById, type PhotoFilter } from '../player/photoFilters';
+import { useVerb } from '../player/useVerb';
+import { WakeLockKeeper } from '../player/wakeLock';
 import { resumeLine } from '../game/journal';
 import { GOGGLES, inspect, type InspectProbe } from '../workshop/inspector';
 import { isKinetic, Workshop } from '../workshop/workshop';
@@ -52,6 +57,7 @@ import { MobRenderer } from '../render/mobs';
 import { NightlifeFx } from '../render/nightlifeFx';
 import { SeasonFx } from '../render/seasonFx';
 import { leafFall } from '../render/seasonTint';
+import { BeeFx } from '../render/beeFx';
 import { critters, darkOf, type Critter, type NightEnv } from '../sim/nightlife';
 import { NPCS } from '../npcs/data';
 import { loadNpcArt } from '../render/npcs/art';
@@ -107,6 +113,8 @@ export interface GameOptions {
   /** "Save and quit to title" was chosen in the pause menu. */
   onQuit: () => void;
   onSettingsChange: (settings: Settings, key: keyof Settings) => void;
+  /** Back up the saved world from the pause menu (file or text; no restore while a world is open). */
+  saves?: SaveTools;
 }
 
 /** Number of chunk columns the world meshes within `r` chunks of the player (the streamer's view circle). */
@@ -123,6 +131,9 @@ const FIXTURE_ROLES: Readonly<Record<string, 'board' | 'clock' | 'jukebox' | 'pa
 const HEAT_VIEW_RADIUS = 12;
 /** Rows of the 25-row heat grid computed per frame (about 2 ms each frame at most). */
 const HEAT_ROWS_PER_FRAME = 4;
+
+/** Machines whose aim line shows what they hold (their machine view's status). */
+const LEVEL_MACHINES: ReadonlySet<string> = new Set(['tank', 'alloy_pot', 'battery', 'lithium_bank', 'cell_rack']);
 
 export class Game {
   readonly state: GameState;
@@ -143,6 +154,7 @@ export class Game {
   readonly workshopRenderer: WorkshopRenderer;
   readonly telegraphWires: TelegraphWires;
   readonly inputManager: InputManager;
+  private readonly wake = new WakeLockKeeper();
   readonly ui: GameUI;
   readonly controller: PlayerController;
   /** Tractors (docs/api/tractor.md): their state, the driving controls, model and HUD. */
@@ -153,6 +165,8 @@ export class Game {
   readonly magic: Magic;
   /** The Bronze workshop pieces (docs/api/workshop.md): cranks, shafts, belts, mechanical stations. */
   readonly workshop: Workshop;
+  /** Spyglass, telescope and spotting (src/game/optics.ts). */
+  readonly optics: Optics;
   private readonly tractorRenderer: TractorRenderer;
   private readonly vehicleHud: VehicleHud;
   private readonly liftRenderer: LiftRenderer;
@@ -171,6 +185,7 @@ export class Game {
   /** The animal whose name and health the crosshair shows, and the health it showed (refreshed when either changes). */
   private namedAnimal: number | null = null;
   private namedHealth = -1;
+  private namedTree: string | null = null;
   /**
    * Set by the app while the world must not run (the graphics were lost, frames keep failing): no controls and no
    * ticks, as if paused, without opening the pause menu.
@@ -182,6 +197,7 @@ export class Game {
   private lastDraw = 0;
   private nightlifeFx!: NightlifeFx;
   private seasonFx!: SeasonFx;
+  private beeFx!: BeeFx;
   private readonly nightList: Critter[] = [];
   private nightEnv!: NightEnv;
   /** An opaque window covers the whole view (phone screens): the world behind it is not redrawn every frame. */
@@ -221,7 +237,9 @@ export class Game {
     this.npcRenderer = new NpcRenderer(this.renderer);
     void loadNpcArt(NPC_ART, Object.fromEntries(NPCS.map((n) => [n.id, n.scale])));
     this.itemRenderer = new GroundItemRenderer(this.renderer, world);
-    this.treeRenderer = new FallingTreeRenderer(this.renderer, (p) => this.renderer.spawnParticle(p));
+    this.treeRenderer = new FallingTreeRenderer(this.renderer, world, (p) => this.renderer.spawnParticle(p));
+    this.offs.push(bus.on('tree:hit', (h) => this.treeRenderer?.chop(h)));
+    this.offs.push(bus.on('tree:cut', (c) => this.treeRenderer?.cut(c)));
     this.trees = new FallingTrees(world, player, bus, { persist: world, autoBuck: () => this.settings.autoBuck, treeDamage: () => this.settings.treeDamage, victims: state.mobs, reduceMotion: () => this.settings.reduceMotion });
     this.magicRenderer = new MagicRenderer(this.renderer, world, this.magic);
     this.workshopRenderer = new WorkshopRenderer(this.renderer);
@@ -259,6 +277,7 @@ export class Game {
         releasePointer: () => this.inputManager.releasePointerCapture(),
         pause: {
           onSettingsChange: opts.onSettingsChange,
+          saves: opts.saves,
           onQuit: opts.onQuit,
           dev: { get: () => state.mode === 'dev', set: (on) => state.setMode(on ? 'dev' : 'survival') },
         },
@@ -294,9 +313,25 @@ export class Game {
       this.armElixirDrink();
       this.controller.interaction.treeChop = (hit) => this.trees.chop(hit);
       this.controller.fallenAim = (o, d, maxDist) => this.trees.aimHit(o, d, maxDist);
+      const controller = this.controller;
+      this.optics = new Optics({
+        world, bus, player, seed: world.seed,
+        setZoom: (zoom) => (controller.zoom = zoom),
+        isNight: () => state.clock.isNight,
+        weather: () => state.weather.state,
+      });
+      world.loadExtra('optics', (raw) => this.optics.load(raw));
+      this.offs.push(world.persist('optics', () => this.optics.toJSON()), bus.on('ui:opened', () => this.optics.lower()), bus.on('flag', ({ flag }) => {
+        if (flag !== 'lighthouse_lit') return;
+        bus.emit('toast', { text: 'The lighthouse is lit: its beam sweeps the water, and no automaton comes near.', kind: 'good', item: 'lighthouse_lamp' });
+        bus.emit('town:note', { key: 'lighthouse_lit', text: 'Lit a lighthouse lamp high over the water. Its beam can be seen from far off.' });
+      }));
       this.controller.interaction.beforeUse = (hit) => {
         // Picking a stop for a resident's job (docs/api/jobs.md): this Use sets it.
         if (state.npcs.pickingStop) return state.npcs.jobPick(hit) ? 'screen' : null;
+        // The spyglass in hand, or a telescope aimed at (docs/api/optics.md).
+        const looked = this.optics.use(hit ? { x: hit.x, y: hit.y, z: hit.z, block: hit.block } : null, player.heldStack()?.item ?? null);
+        if (looked !== null) return looked;
         // Telegraph offices and radio masts open the wire's screen (docs/api/telegraph.md).
         if (hit && (hit.block.key === 'telegraph_office' || hit.block.key === 'radio_mast') && state.telegraph.node(hit.x, hit.y, hit.z)) {
           bus.emit('ui:open', { screen: { type: 'telegraph', x: hit.x, y: hit.y, z: hit.z } });
@@ -323,15 +358,18 @@ export class Game {
       state.exploration.teleport = (x, y, z) => this.controller.teleport(x, y, z);
       this.nightlifeFx = new NightlifeFx((p) => renderer.spawnParticle(p));
       this.seasonFx = new SeasonFx(world, (p) => renderer.spawnParticle(p));
+      this.beeFx = new BeeFx((p) => renderer.spawnParticle(p));
       this.nightEnv = { seed: world.seed, dark: 0, raining: false, timeS: 0, biomeAt: (x, z) => world.biomeAt(x, z), surfaceY: (x, z) => world.surfaceY(Math.floor(x), Math.floor(z)) };
       this.tractorRenderer = new TractorRenderer(this.renderer, world);
       this.vehicleHud = new VehicleHud(root.layers.hud, () => this.input.touch);
+      const opticsHud = new OpticsHud(root.layers.hud, bus);
+      this.offs.push(() => opticsHud.dispose());
       this.liftRenderer = new LiftRenderer(this.renderer, world);
       this.liftHud = new LiftHud(root.layers.hud, () => this.input.touch);
       this.airshipRenderer = new AirshipRenderer(this.renderer, world);
       this.airshipHud = new AirshipHud(root.layers.hud, () => this.input.touch, () => this.airships.pressCourseKey());
       this.audio = new AudioEngine(bus, settings);
-      this.ambience = new AmbienceProbe(world, player, clock, state.weather.state);
+      this.ambience = new AmbienceProbe(world, player, clock, state.weather.state, state.workshop);
     } catch (err) {
       this.itemRenderer.dispose();
     this.trees.dispose();
@@ -452,6 +490,8 @@ export class Game {
     this.nightEnv.raining = weather.state.precipitation === 'rain' && weather.state.intensity > 0.2;
     this.nightlifeFx.update(dt, this.nightEnv.dark < 0.15 ? [] : critters(this.nightEnv, player.position.x, player.position.z, this.nightList));
     this.seasonFx.update(dt, leafFall(clock.day + clock.timeOfDay), player.position.x, player.position.y, player.position.z);
+    // Bees round the settled hives while they fly (src/sim/apiary.ts).
+    this.beeFx.update(dt, this.state.sim.buzzingHives(), player.position.x, player.position.z);
   }
 
   /** A frame while the loading screen is up: stream chunks and draw behind it, nothing moves. */
@@ -496,12 +536,14 @@ export class Game {
       const tractor = this.vehicles.driving;
       const tractorFrom = tractor ? { x: tractor.x, z: tractor.z, y: tractor.y } : null;
       this.controller.update(dt);
+      this.optics.update(dt);
       if (tractor && tractorFrom && this.vehicles.driving === tractor) this.boostTractor(tractor, tractorFrom);
       if (followRide(state.player, this.workshop.onRide())) this.controller.physics.reset();
       state.lifts.carry();
       const ticks = this.step.advance(dt);
       for (let i = 0; i < ticks; i++) this.tickOnce();
     }
+    this.wake.update(this.settings.keepAwake && this.input.touch && !paused);
     const p = state.player;
     // Nothing moves while paused: chunks stream again on resume.
     if (!paused) state.world.update(p.position.x, p.position.z, this.settings.renderDistance, STREAM_BUDGET_MS);
@@ -509,6 +551,7 @@ export class Game {
     this.audio.setAmbience(this.ambience.update(dt));
     this.showAnimalName();
     this.showStationName();
+    this.showUseVerb();
     this.renderer.setGridOverlay(gridOverlayFor(state.sim, p.heldStack()?.item ?? null, p.position.x, p.eyeY, p.position.z));
     this.updateHeatView(dt);
     // The aura line is separate from the crosshair name, including when that name is a block and when the rod reads null.
@@ -530,7 +573,7 @@ export class Game {
       this.liftRenderer.update(state.lifts.views());
       this.airshipRenderer.update(paused ? 0 : dt, this.airships.views());
       this.itemRenderer.update(paused ? 0 : dt, state.player.ground.items, state.player.collectors.running);
-      this.treeRenderer.update(this.trees.trees(), this.trees.logs());
+      this.treeRenderer.update(this.trees.trees(), this.trees.logs(), paused ? 0 : dt);
       const pp = state.player.position;
       this.magicRenderer.update(paused ? 0 : dt, this.magic.jarFills(), this.magic.nodesAround(pp.x, pp.z, 3), this.magic.displays(), pp);
       this.workshopRenderer.update(paused ? 0 : dt, this.workshop.view(pp.x, pp.z), motions);
@@ -621,6 +664,17 @@ export class Game {
     return m.mirrorText(x, y, z) ?? m.jarText(x, y, z) ?? m.altarText(x, y, z) ?? m.servantText(x, y, z) ?? m.lensLabel(key) ?? m.rodReading();
   }
 
+  /** The touch Use button says what a press does (Open, Eat, Place...); cheap, and a no-op without touch. */
+  private showUseVerb(): void {
+    if (!this.input.touch) return;
+    const p = this.state.player;
+    const held = p.heldStack();
+    const animal = this.controller.targetAnimal !== null;
+    this.inputManager.setUseLabel(
+      useVerb({ person: !animal && this.controller.personAimed() !== null, block: animal ? null : (this.controller.target?.block ?? null), animal, held: held ? itemOrNull(held.item) : null, placeArmed: this.inputManager.placeArmed }),
+    );
+  }
+
   /** A drop lying under the aim: the crosshair names it first (the name and rarity last shown, as "text|rarity"). */
   private namedDrop: string | null = null;
   /** Stands in for the station name while a drop is shown, so the station's own name comes back when the drop goes. */
@@ -646,10 +700,17 @@ export class Game {
     else if (hit && (label = this.magicLabel(hit.x, hit.y, hit.z, hit.block.key)) !== null) { /* magic */ }
     else if (!hit && (label = this.magic.rodReading()) !== null) { /* rod reading at the sky */ }
     else if (hit && this.state.player.inventory.has(GOGGLES)) label = inspect(this.inspectProbe, hit.x, hit.y, hit.z);
+    else if (hit && LEVEL_MACHINES.has(hit.block.machine ?? '') && (label = this.levelLabel(hit)) !== null) { /* tank, battery... */ }
     else if (hit && isKinetic(hit.block.key)) label = hit.block.name;
     if (label === this.namedStation) return;
     this.namedStation = label;
     this.ui.setTargetName(label);
+  }
+
+  /** "Tank - 22,000 of 48,000 L": what a store-like machine holds, read off its machine view; null when it says nothing. */
+  private levelLabel(hit: { x: number; y: number; z: number; block: { name: string } }): string | null {
+    const status = this.state.sim.machineView(hit.x, hit.y, hit.z)?.status;
+    return status ? `${hit.block.name} - ${status}` : null;
   }
 
   /** The drop the view is aimed at, nearer than the block behind it, as the crosshair names it; null for none. */
@@ -703,10 +764,14 @@ export class Game {
   private showAnimalName(): void {
     const id = this.controller.targetAnimal;
     const health = id !== null ? (this.state.mobs.get(id)?.health ?? -1) : -1;
-    if (id === this.namedAnimal && health === this.namedHealth) return;
+    // No animal under the crosshair: a log says what it is (a tree and how far it is cut, or a fallen log and its cuts left).
+    const hit = id === null ? this.controller.target : null;
+    const tree = hit && hit.block.key.endsWith('_log') ? this.trees.describe(hit) : null;
+    if (id === this.namedAnimal && health === this.namedHealth && tree === this.namedTree) return;
     this.namedAnimal = id;
     this.namedHealth = health;
-    this.ui.setTargetName(id !== null ? this.state.mobs.describe(id) || null : null);
+    this.namedTree = tree;
+    this.ui.setTargetName(id !== null ? this.state.mobs.describe(id) || null : tree);
   }
 
   /**
@@ -792,6 +857,7 @@ export class Game {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.wake.dispose();
     for (const off of this.offs) off();
     this.offs.length = 0;
     this.vehicleHud.dispose();

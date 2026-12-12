@@ -38,21 +38,25 @@ const BASE_OBJECTIVES: ObjectiveSpec[] = [
     'Strike a log on the chopping block, stroke by stroke: it splits into four planks (six with an axe in hand).'),
   objective(0, 'place_workbench', 'Set up a workbench', place('workbench'),
     'Make a workbench from six planks and put it down. It is only for cold work; its real job is to build your first furnace.'),
-  objective(0, 'find_flint', 'Find flint', have('flint', 3),
+  // Early-game flow: a gate that a later step already proves is done by that step (flint is spent on the pickaxe, rubble and clay on
+  // the furnace), so a player who skips ahead, or spends the stock before this goal comes up, is never stuck on it.
+  objective(0, 'find_flint', 'Find flint', { type: 'any', of: [have('flint', 3), make('flint_pickaxe')] },
     'Dig gravel until you carry three flints. About one block in four hides one.'),
   objective(0, 'make_pickaxe', 'Make a flint pickaxe', make('flint_pickaxe'),
     'Twist fiber from leaves or tall grass into cord, strike a plank on the chopping block for sticks, and bind a flint pickaxe. Without one, stone gives you nothing.'),
-  objective(0, 'collect_rubble', 'Quarry rubble', have('rubble', 12),
+  objective(0, 'collect_rubble', 'Quarry rubble', { type: 'any', of: [have('rubble', 12), place('furnace_clay')] },
     'Mine stone with the pickaxe until you carry twelve rubble for the furnace walls.'),
-  objective(0, 'collect_clay', 'Dig clay', have('clay', 6),
+  objective(0, 'collect_clay', 'Dig clay', { type: 'any', of: [have('clay', 6), place('furnace_clay')] },
     'Dig six blocks of clay to line the furnace. It is most often found where land meets water.'),
   objective(0, 'place_furnace', 'Build your furnace', place('furnace_clay'),
     'Make a Clay Furnace at the workbench and set it where you want your home to be. You return to your furnace when things go wrong, and everything you build will grow around it.',
     '4 torch'),
   objective(0, 'light_furnace', 'Light the fire', flag('furnace_lit'),
     'Open the furnace, put sticks, planks or logs in the firebox and light it. Watch the temperature climb.'),
-  objective(0, 'make_charcoal', 'Bake charcoal', make('charcoal', 4),
-    'Load logs into the crucible. Above 300 C they bake into charcoal, a fuel that burns at 1000 C.'),
+  // Charcoal is a side errand, not a gate: warming up and cooking carry on without it (smelting later asks for it by itself).
+  objective(0, 'make_charcoal', 'Bake charcoal',
+    { type: 'any', of: [make('charcoal', 2), flag('well_warmed'), make('cooked_fowl'), make('cooked_mutton'), make('cooked_chop'), make('baked_potato')] },
+    'Load logs into the crucible. Above 300 C they bake into charcoal, a fuel that burns at 1000 C. Two is enough to start.'),
   objective(0, 'get_warm', 'Warm yourself', flag('well_warmed'),
     'Stay close to the furnace while it is above 400 C. After a few seconds you are Well-Warmed: you mine faster and the cold bites half as hard.'),
   objective(0, 'cook_food', 'Cook a meal',
@@ -93,13 +97,13 @@ const BASE_OBJECTIVES: ObjectiveSpec[] = [
   HAND_OBJECTIVES.loom,
   objective(0, 'bronze_furnace', 'Build the Bronze Furnace', furnaceTier(2),
     'Open the furnace screen and the upgrade list: eight bronze ingots, four firebrick and a bellows, with the fire at 700 C. Bronze plates round the firebox hold 1100 C and two crucibles. It ends the Ember Age.',
-    '4 coal'),
+    '4 coal, 1 belt_pouch'),
 
   // ---- Bronze Age ----------------------------------------------------------------------------
   ...WORKSHOP_OBJECTIVES,
   objective(1, 'blast_furnace', 'Build the Blast Furnace', furnaceTier(3),
     'Build a Blast hearth: brick walls around the furnace, with a floor and one empty cell behind its mouth (the STRUCTURE tab shows where each brick goes). Then open the upgrade panel: it asks for bronze, a bellows and a fire of at least 700 C.',
-    '8 coal'),
+    '8 coal, 1 hand_vacuum'),
 
   // ---- Forge Age -----------------------------------------------------------------------------
   objective(2, 'pipe_ore', 'Pipe it in', place('item_pipe'),
@@ -133,7 +137,7 @@ const BASE_OBJECTIVES: ObjectiveSpec[] = [
     'Forge an Acid Battery from iron, copper and sulfur, connect it, and let your generators fill it to 1 MJ. Stored power carries you through the gaps.'),
   objective(2, 'arc_furnace', 'Build the Arc Furnace', furnaceTier(4),
     'Rebuild the hearth in refractory brick with a full ceiling and an Arc Electrode in it. The upgrade then asks for copper coils and steel plate, with the fire at 1200 C. After it, the furnace heats itself with electricity.',
-    '12 copper_cable'),
+    '12 copper_cable, 1 plated_coat'),
 
   // ---- Current Age ---------------------------------------------------------------------------
   objective(3, 'pump_water', 'Pump water', place('pump'),
@@ -153,15 +157,15 @@ const BASE_OBJECTIVES: ObjectiveSpec[] = [
   objective(3, 'make_tungsten', 'Sinter tungsten', make('tungsten_rod', 4),
     'Wolframite lies deep and yields only to steel. Crush it and smelt the powder at 2000 C into four tungsten rods.'),
   objective(3, 'plasma_furnace', 'Build the Plasma Furnace', furnaceTier(5),
-    'Build a Plasma hearth: plasma casing around at least two by two by two empty cells, with two Power Ports in its walls. The upgrade asks for circuits and tungsten at 1900 C. It draws up to 40 kW, more than copper cable can carry.',
-    '12 heavy_cable'),
+    'Build a Plasma hearth: 53 plasma casings (six come from each batch of 2 steel plate, 1 aluminum and 1 tungsten rod) around at least two by two by two empty cells, with two Power Ports in its walls. The upgrade asks for circuits and tungsten at 1900 C. It draws up to 40 kW, more than copper cable can carry.',
+    '12 heavy_cable, 1 steel_cuirass'),
 
   // ---- Atomic Age ----------------------------------------------------------------------------
   objective(4, 'make_superalloy', 'Forge superalloy', make('superalloy', 8),
     'At 2600 C steel, tungsten and aluminum fuse into superalloy. Holding that heat takes about 21 kW over heavy cable.'),
   objective(4, 'place_fission_pile', 'Build a fission pile', place('fission_pile'),
     'Forge a Fission Pile and set it down with water on at least two of its sides. Never let it run dry.',
-    '2 water_pail'),
+    '2 water_pail, 1 shield_suit'),
   objective(4, 'generate_60kw', 'Generate 60 kW', generate(60000),
     'Forge a Power Drill to mine pitchblende, crush it, enrich it in a centrifuge and seal the pellets into a fuel rod. One rod runs the pile at 60 kW for twenty minutes.'),
   objective(4, 'make_deuterium', 'Bottle deuterium', make('deuterium_cell', 4),
@@ -169,11 +173,19 @@ const BASE_OBJECTIVES: ObjectiveSpec[] = [
   objective(4, 'make_star_core', 'Forge the star core', make('star_core'),
     'Three magnet rings, superalloy, fused quartz and circuits, brought together at 3000 C. This is the hardest thing you will ever forge.'),
   objective(4, 'starhearth', 'Build the Starhearth', furnaceTier(6),
-    'Build a Star hearth of star casing around three by three by three empty cells, with four Power Ports. Hold it at 3000 C and give it the star core and four deuterium cells.'),
+    'Build a Star hearth of 93 star casings around three by three by three empty cells, with four Power Ports. Six casings come from each batch of 2 superalloy and 1 fused quartz, so plan on 16 batches: about 32 superalloy. Hold it at 3000 C and give it the star core and four deuterium cells.'),
 
   // ---- Star Age ------------------------------------------------------------------------------
   objective(5, 'ignite', 'Ignite the Starhearth', flag('ignited'),
     'Ignition needs 300 kW for 90 seconds without a flicker, with the furnace at 3000 C. Lay super cable, fill your lithium banks, and light your star.'),
+  objective(5, 'star_armor', 'Arm yourself in superalloy', make('superalloy_hauberk'),
+    'The star burns. Now wear what it made: forge a superalloy hauberk at the Arc Furnace, the heaviest coat in the world.',
+    '4 superalloy'),
+  objective(5, 'star_maul', 'Forge the superalloy maul', make('superalloy_maul'),
+    'Three superalloy, a magnet ring, a battery and two sticks make a maul that stuns whatever it hits.',
+    '2 superalloy'),
+  objective(5, 'star_bank', 'Bank 75 MJ', { type: 'stored', joules: 75_000_000 },
+    'Keep the star lit for the long run: fill your batteries to 75 MJ so the Starhearth never flickers.'),
 ];
 
 /** The goals in order: the lists above plus each area's (content/areas), placed after their `objectivesAfter`. */

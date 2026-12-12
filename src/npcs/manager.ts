@@ -28,7 +28,6 @@ import type { Spot } from './routines';
 import { FRIEND_LINES, GIFT_TRUST, REWARDS, TIERS, TRUST_MAX, likes, tierOf } from './friendship';
 import { findPath, nearestCell, type Cell } from './nav';
 import { warmerSpot } from './warmth';
-import { compass } from '../magic/nodes';
 import { ageTalk, disasterShout, weatherTalk } from './reactions';
 import { ROUTINES } from './routines';
 import { TownClock, type TowerView } from './townClock';
@@ -51,7 +50,7 @@ import { favourRate, lineTone, priceFactor, tipFactor, type PersonId } from './c
 import { DAY_BUDGET } from './townBuilder';
 import { townTemplate } from './townTemplates';
 import { REPUTATION_STEPS, UNLOCK_REP } from './buildBoard';
-import { moodLabel, waitingText, type TownPage } from './townPage';
+import { moodLabel, waitingText, whereIs, type TownPage } from './townPage';
 import { CAMP_GOALS, currentGoal, doneGoals, type CampFacts, type CampGoal } from '../game/campGoals';
 import { LODGE_D, LODGE_W } from './lodge';
 
@@ -241,6 +240,8 @@ export class NpcManager {
   readonly townClock = new TownClock();
   greeted = false;
   coins = 0;
+  /** The purse as last seen by tick: any change (a sale, a wage, a fee) clinks. */
+  private seenCoins = 0;
   /** The town's own woodpile for its hearths. Finite: once it and the storage bay's logs are gone the fires burn down. */
   firewood = FIREWOOD_START;
   private fireDownTold = false;
@@ -1075,13 +1076,13 @@ export class NpcManager {
     return Math.abs(p.x - s.x) <= 6 && Math.abs(p.z - s.z) <= 6 && Math.abs(p.y - s.y) <= 4;
   }
 
-  /** "Build board: 45 blocks NE of you" while it stands somewhere other than at the player's feet, for the Town page. */
+  /** "Building board: 45 blocks north-east of you." (worded by whereIs, like boardWhere), for the Town page. */
   private boardHint(): string | null {
     const s = this.board.spot;
     const p = this.host?.companion.player();
     if (!s || !this.board.placed || !p) return null;
-    const d = Math.round(Math.hypot(s.x - p.x, s.z - p.z));
-    return d <= 6 ? 'The building board is right here: use it to hand in bounty items.' : `Build board: ${d} blocks ${compass(p.x, p.z, s.x, s.z)} of you.`;
+    const where = whereIs(p, s);
+    return where === 'right here' ? 'The building board is right here: use it to hand in bounty items.' : `Building board: ${where} of you.`;
   }
 
   /** Use on the building board: a held stack that matches a bounty is handed in; otherwise the open bounties are read out. */
@@ -1769,6 +1770,7 @@ export class NpcManager {
       }),
       rooms: this.settlement.housing(free, labels),
       nextInLine: nextIn ? { id: nextIn.id, name: nameOfPerson(nextIn.id), waitingFor: nextIn.waitingFor, text: waitingText(nextIn.id, nameOfPerson(nextIn.id), nextIn.waitingFor) } : null,
+      boardWhere: host && this.board.spot ? whereIs(host.companion.player(), this.board.spot) : null,
       goals,
       goal,
       festival: { ...this.festivalNote(), medals: this.fest.entries > 0 ? `Medals so far: ${this.fest.gold} gold, ${this.fest.silver} silver, ${this.fest.bronze} bronze; ${this.fest.crowns} festival crown${this.fest.crowns === 1 ? '' : 's'}.` : 'No festival contest entered yet.' },
@@ -1889,6 +1891,10 @@ export class NpcManager {
   // ---- time -----------------------------------------------------------------------------------------------------
 
   tick(dt: number): void {
+    if (this.coins !== this.seenCoins) {
+      this.seenCoins = this.coins;
+      this.bus.emit('sfx', { name: 'coin', volume: 0.7 });
+    }
     this.clockS += dt;
     this.townClock.refresh(this.host?.clockTowers?.(), this.at);
     if (this.cooldownS > 0) this.cooldownS = Math.max(0, this.cooldownS - dt);
@@ -2052,6 +2058,7 @@ export class NpcManager {
     this.claimed = new Set(strings(r.claimed));
     this.firewood = typeof r.wood === 'number' && Number.isFinite(r.wood) ? Math.max(0, Math.floor(r.wood)) : FIREWOOD_START;
     this.coins = typeof r.coins === 'number' && Number.isFinite(r.coins) ? Math.max(0, Math.floor(r.coins)) : 0;
+    this.seenCoins = this.coins;
     this.trust = {};
     this.giftDay = {};
     for (const [src, dst] of [[r.trust, this.trust], [r.giftDay, this.giftDay]] as const) {
