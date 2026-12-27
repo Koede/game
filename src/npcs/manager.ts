@@ -1076,6 +1076,15 @@ export class NpcManager {
     return Math.abs(p.x - s.x) <= 6 && Math.abs(p.z - s.z) <= 6 && Math.abs(p.y - s.y) <= 4;
   }
 
+  /** "Building board: 45 blocks north-east of you." (worded by whereIs, like boardWhere), for the Town page. */
+  private boardHint(): string | null {
+    const s = this.board.spot;
+    const p = this.host?.companion.player();
+    if (!s || !this.board.placed || !p) return null;
+    const where = whereIs(p, s);
+    return where === 'right here' ? 'The building board is right here: use it to hand in bounty items.' : `Building board: ${where} of you.`;
+  }
+
   /** Use on the building board: a held stack that matches a bounty is handed in; otherwise the open bounties are read out. */
   private useTownBoard(): string {
     const held = this.host?.held() ?? null;
@@ -1765,6 +1774,7 @@ export class NpcManager {
       goals,
       goal,
       festival: { ...this.festivalNote(), medals: this.fest.entries > 0 ? `Medals so far: ${this.fest.gold} gold, ${this.fest.silver} silver, ${this.fest.bronze} bronze; ${this.fest.crowns} festival crown${this.fest.crowns === 1 ? '' : 's'}.` : 'No festival contest entered yet.' },
+      boardHint: this.boardHint(),
     };
   }
 

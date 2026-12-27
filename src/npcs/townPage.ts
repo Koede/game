@@ -72,6 +72,8 @@ export interface TownPage {
   goals: TownGoalRow[];
   /** Where the building board stands from the player ("45 blocks north-east"), or null when it is not placed. */
   boardWhere?: string | null;
+  /** The Town page's own line about the board ('Building board: 45 blocks north-east of you.'), or null before it is placed. */
+  boardHint: string | null;
   /** The current camp goal, or null when the track is done or not shown. */
   goal: TownGoalRow | null;
   /** Tonight's festival or the next one (festival.ts), with the medals won so far. */

@@ -24,7 +24,10 @@ export function renderTown(p: TownPage, move?: MoveResident, done?: () => void):
     out.append(h('p', { class: 'hw-town__line', text: 'There is no town to look at yet. Gruk builds one only in a new world.' }));
     return out;
   }
-  if (p.goal) out.append(section('Camp goal', h('p', { class: 'hw-town__goal', text: p.goal.title }), h('p', { class: 'hw-town__line', text: p.goal.text })));
+  // The building section already says where the board is while materials are missing; otherwise the board gets its own line here.
+  const boardHint = p.building && p.building.missing.length > 0 && p.boardWhere ? null : p.boardHint;
+  if (p.goal) out.append(section('Camp goal', h('p', { class: 'hw-town__goal', text: p.goal.title }), h('p', { class: 'hw-town__line', text: p.goal.text }), boardHint ? h('p', { class: 'hw-town__line', text: boardHint }) : null));
+  else if (boardHint) out.append(section('Building board', h('p', { class: 'hw-town__line', text: boardHint })));
 
   const b = p.building;
   if (b) {
